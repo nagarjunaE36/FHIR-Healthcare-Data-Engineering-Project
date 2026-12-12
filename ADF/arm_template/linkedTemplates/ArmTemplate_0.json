@@ -1,0 +1,946 @@
+{
+    "$schema": "http://schema.management.azure.com/schemas/2015-01-01/deploymentTemplate.json#",
+    "contentVersion": "1.0.0.0",
+    "parameters": {
+        "factoryName": {
+            "type": "string",
+            "metadata": "Data Factory name",
+            "defaultValue": "adf-synapx-fhir-dev"
+        },
+        "ls_adls_synapx_bronze_properties_typeProperties_url": {
+            "type": "string",
+            "defaultValue": "https://stsynapxfhirdev01.dfs.core.windows.net"
+        },
+        "LS_HAPI_FHIR_REST_properties_typeProperties_url": {
+            "type": "string",
+            "defaultValue": "https://hapi.fhir.org/baseR4/"
+        },
+        "LS_AzureSQL_Synapx_properties_typeProperties_server": {
+            "type": "string",
+            "defaultValue": "synapxd01.database.windows.net"
+        },
+        "LS_AzureSQL_Synapx_properties_typeProperties_database": {
+            "type": "string",
+            "defaultValue": "sqldb-synapx-fhir-dev"
+        }
+    },
+    "variables": {
+        "factoryId": "[concat('Microsoft.DataFactory/factories/', parameters('factoryName'))]"
+    },
+    "resources": [
+        {
+            "name": "[concat(parameters('factoryName'), '/ls_adls_synapx_bronze')]",
+            "type": "Microsoft.DataFactory/factories/linkedServices",
+            "apiVersion": "2018-06-01",
+            "properties": {
+                "annotations": [],
+                "type": "AzureBlobFS",
+                "typeProperties": {
+                    "url": "[parameters('ls_adls_synapx_bronze_properties_typeProperties_url')]"
+                }
+            },
+            "dependsOn": []
+        },
+        {
+            "name": "[concat(parameters('factoryName'), '/LS_HAPI_FHIR_REST')]",
+            "type": "Microsoft.DataFactory/factories/linkedServices",
+            "apiVersion": "2018-06-01",
+            "properties": {
+                "annotations": [],
+                "type": "RestService",
+                "typeProperties": {
+                    "url": "[parameters('LS_HAPI_FHIR_REST_properties_typeProperties_url')]",
+                    "enableServerCertificateValidation": true,
+                    "authenticationType": "Anonymous"
+                }
+            },
+            "dependsOn": []
+        },
+        {
+            "name": "[concat(parameters('factoryName'), '/LS_AzureSQL_Synapx')]",
+            "type": "Microsoft.DataFactory/factories/linkedServices",
+            "apiVersion": "2018-06-01",
+            "properties": {
+                "annotations": [],
+                "type": "AzureSqlDatabase",
+                "typeProperties": {
+                    "server": "[parameters('LS_AzureSQL_Synapx_properties_typeProperties_server')]",
+                    "database": "[parameters('LS_AzureSQL_Synapx_properties_typeProperties_database')]",
+                    "encrypt": "mandatory",
+                    "trustServerCertificate": false,
+                    "authenticationType": "SystemAssignedManagedIdentity"
+                }
+            },
+            "dependsOn": []
+        },
+        {
+            "name": "[concat(parameters('factoryName'), '/DS_SQL_FHIR_Watermark')]",
+            "type": "Microsoft.DataFactory/factories/datasets",
+            "apiVersion": "2018-06-01",
+            "properties": {
+                "linkedServiceName": {
+                    "referenceName": "LS_AzureSQL_Synapx",
+                    "type": "LinkedServiceReference"
+                },
+                "annotations": [],
+                "type": "AzureSqlTable",
+                "schema": [
+                    {
+                        "name": "ResourceName",
+                        "type": "varchar"
+                    },
+                    {
+                        "name": "LastUpdated",
+                        "type": "datetime2",
+                        "scale": 7
+                    },
+                    {
+                        "name": "LastRunId",
+                        "type": "varchar"
+                    },
+                    {
+                        "name": "UpdatedAt",
+                        "type": "datetime2",
+                        "scale": 7
+                    }
+                ],
+                "typeProperties": {
+                    "schema": "dbo",
+                    "table": "FHIR_Watermark"
+                }
+            },
+            "dependsOn": [
+                "[concat(variables('factoryId'), '/linkedServices/LS_AzureSQL_Synapx')]"
+            ]
+        },
+        {
+            "name": "[concat(parameters('factoryName'), '/DS_SQL_FHIR_Raw_Staging')]",
+            "type": "Microsoft.DataFactory/factories/datasets",
+            "apiVersion": "2018-06-01",
+            "properties": {
+                "linkedServiceName": {
+                    "referenceName": "LS_AzureSQL_Synapx",
+                    "type": "LinkedServiceReference"
+                },
+                "annotations": [],
+                "type": "AzureSqlTable",
+                "schema": [
+                    {
+                        "name": "StagingId",
+                        "type": "bigint",
+                        "precision": 19
+                    },
+                    {
+                        "name": "ResourceName",
+                        "type": "varchar"
+                    },
+                    {
+                        "name": "ResourceId",
+                        "type": "varchar"
+                    },
+                    {
+                        "name": "RawJSON",
+                        "type": "nvarchar"
+                    },
+                    {
+                        "name": "ExtractionTimestamp",
+                        "type": "datetime2",
+                        "scale": 7
+                    },
+                    {
+                        "name": "ApiUrlOrParams",
+                        "type": "nvarchar"
+                    },
+                    {
+                        "name": "SourceFile",
+                        "type": "nvarchar"
+                    },
+                    {
+                        "name": "RunId",
+                        "type": "varchar"
+                    }
+                ],
+                "typeProperties": {
+                    "schema": "dbo",
+                    "table": "FHIR_Raw_Staging"
+                }
+            },
+            "dependsOn": [
+                "[concat(variables('factoryId'), '/linkedServices/LS_AzureSQL_Synapx')]"
+            ]
+        },
+        {
+            "name": "[concat(parameters('factoryName'), '/DS_ADLS_FHIR_Bronze_Source')]",
+            "type": "Microsoft.DataFactory/factories/datasets",
+            "apiVersion": "2018-06-01",
+            "properties": {
+                "linkedServiceName": {
+                    "referenceName": "ls_adls_synapx_bronze",
+                    "type": "LinkedServiceReference"
+                },
+                "parameters": {
+                    "p_resource_name": {
+                        "type": "string",
+                        "defaultValue": "Patient"
+                    },
+                    "p_file_name": {
+                        "type": "string",
+                        "defaultValue": "patient_raw.json"
+                    }
+                },
+                "annotations": [],
+                "type": "Json",
+                "typeProperties": {
+                    "location": {
+                        "type": "AzureBlobFSLocation",
+                        "fileName": {
+                            "value": "@dataset().p_file_name",
+                            "type": "Expression"
+                        },
+                        "folderPath": {
+                            "value": "@dataset().p_resource_name",
+                            "type": "Expression"
+                        },
+                        "fileSystem": "bronze"
+                    }
+                },
+                "schema": {}
+            },
+            "dependsOn": [
+                "[concat(variables('factoryId'), '/linkedServices/ls_adls_synapx_bronze')]"
+            ]
+        },
+        {
+            "name": "[concat(parameters('factoryName'), '/DS_SQL_FHIR_Bundle_Staging')]",
+            "type": "Microsoft.DataFactory/factories/datasets",
+            "apiVersion": "2018-06-01",
+            "properties": {
+                "linkedServiceName": {
+                    "referenceName": "LS_AzureSQL_Synapx",
+                    "type": "LinkedServiceReference"
+                },
+                "annotations": [],
+                "type": "AzureSqlTable",
+                "schema": [],
+                "typeProperties": {
+                    "schema": "dbo",
+                    "table": "FHIR_Bundle_Staging"
+                }
+            },
+            "dependsOn": [
+                "[concat(variables('factoryId'), '/linkedServices/LS_AzureSQL_Synapx')]"
+            ]
+        },
+        {
+            "name": "[concat(parameters('factoryName'), '/DS_ADLS_FHIR_Staging')]",
+            "type": "Microsoft.DataFactory/factories/datasets",
+            "apiVersion": "2018-06-01",
+            "properties": {
+                "linkedServiceName": {
+                    "referenceName": "ls_adls_synapx_bronze",
+                    "type": "LinkedServiceReference"
+                },
+                "parameters": {
+                    "p_resource_name": {
+                        "type": "string",
+                        "defaultValue": "Patient"
+                    },
+                    "p_file_name": {
+                        "type": "string",
+                        "defaultValue": "patient_staging.json"
+                    }
+                },
+                "annotations": [],
+                "type": "Json",
+                "typeProperties": {
+                    "location": {
+                        "type": "AzureBlobFSLocation",
+                        "fileName": "@dataset().p_file_name",
+                        "folderPath": "@dataset().p_resource_name",
+                        "fileSystem": "staging"
+                    }
+                },
+                "schema": {}
+            },
+            "dependsOn": [
+                "[concat(variables('factoryId'), '/linkedServices/ls_adls_synapx_bronze')]"
+            ]
+        },
+        {
+            "name": "[concat(parameters('factoryName'), '/DS_ADLS_Patient_JSON')]",
+            "type": "Microsoft.DataFactory/factories/datasets",
+            "apiVersion": "2018-06-01",
+            "properties": {
+                "linkedServiceName": {
+                    "referenceName": "ls_adls_synapx_bronze",
+                    "type": "LinkedServiceReference"
+                },
+                "parameters": {
+                    "p_resource_name": {
+                        "type": "string",
+                        "defaultValue": "Patient"
+                    },
+                    "p_run_id": {
+                        "type": "string"
+                    },
+                    "p_extraction_date": {
+                        "type": "string"
+                    }
+                },
+                "annotations": [],
+                "type": "Json",
+                "typeProperties": {
+                    "location": {
+                        "type": "AzureBlobFSLocation",
+                        "fileName": {
+                            "value": "@concat(toLower(dataset().p_resource_name), '_raw.json')",
+                            "type": "Expression"
+                        },
+                        "folderPath": {
+                            "value": "@concat(dataset().p_resource_name, '/', dataset().p_extraction_date, '/', dataset().p_run_id)",
+                            "type": "Expression"
+                        },
+                        "fileSystem": "bronze"
+                    }
+                },
+                "schema": {}
+            },
+            "dependsOn": [
+                "[concat(variables('factoryId'), '/linkedServices/ls_adls_synapx_bronze')]"
+            ]
+        },
+        {
+            "name": "[concat(parameters('factoryName'), '/DS_HAPI_Patient_REST')]",
+            "type": "Microsoft.DataFactory/factories/datasets",
+            "apiVersion": "2018-06-01",
+            "properties": {
+                "linkedServiceName": {
+                    "referenceName": "LS_HAPI_FHIR_REST",
+                    "type": "LinkedServiceReference"
+                },
+                "parameters": {
+                    "p_resource_name": {
+                        "type": "string",
+                        "defaultValue": "Patient"
+                    },
+                    "p_last_updated": {
+                        "type": "string"
+                    },
+                    "p_extraction_cutoff": {
+                        "type": "string"
+                    }
+                },
+                "annotations": [],
+                "type": "RestResource",
+                "typeProperties": {
+                    "relativeUrl": {
+                        "value": "@concat(dataset().p_resource_name, '?_count=50', if(empty(dataset().p_last_updated), '', concat('&_lastUpdated=ge', uriComponent(dataset().p_last_updated))), '&_lastUpdated=le', uriComponent(dataset().p_extraction_cutoff))",
+                        "type": "Expression"
+                    }
+                },
+                "schema": []
+            },
+            "dependsOn": [
+                "[concat(variables('factoryId'), '/linkedServices/LS_HAPI_FHIR_REST')]"
+            ]
+        },
+        {
+            "name": "[concat(parameters('factoryName'), '/PL_Transform_FHIR')]",
+            "type": "Microsoft.DataFactory/factories/pipelines",
+            "apiVersion": "2018-06-01",
+            "properties": {
+                "activities": [
+                    {
+                        "name": "ForEach_FHIR_Resources",
+                        "type": "ForEach",
+                        "dependsOn": [],
+                        "userProperties": [],
+                        "typeProperties": {
+                            "items": {
+                                "value": "@pipeline().parameters.p_resource_list",
+                                "type": "Expression"
+                            },
+                            "isSequential": true,
+                            "activities": [
+                                {
+                                    "name": "Load_Clean_FHIR_Resource",
+                                    "type": "SqlServerStoredProcedure",
+                                    "dependsOn": [],
+                                    "policy": {
+                                        "timeout": "0.12:00:00",
+                                        "retry": 1,
+                                        "retryIntervalInSeconds": 30,
+                                        "secureOutput": false,
+                                        "secureInput": false
+                                    },
+                                    "userProperties": [],
+                                    "typeProperties": {
+                                        "storedProcedureName": "[[cleaned].[usp_Load_FHIR_Resource]",
+                                        "storedProcedureParameters": {
+                                            "ResourceName": {
+                                                "value": {
+                                                    "value": "@item().resource_name",
+                                                    "type": "Expression"
+                                                },
+                                                "type": "String"
+                                            },
+                                            "RunId": {
+                                                "value": {
+                                                    "value": "@pipeline().parameters.p_run_id",
+                                                    "type": "Expression"
+                                                },
+                                                "type": "String"
+                                            }
+                                        }
+                                    },
+                                    "linkedServiceName": {
+                                        "referenceName": "LS_AzureSQL_Synapx",
+                                        "type": "LinkedServiceReference"
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                ],
+                "policy": {
+                    "elapsedTimeMetric": {}
+                },
+                "parameters": {
+                    "p_run_id": {
+                        "type": "string",
+                        "defaultValue": "358f6e17-6d36-4b38-b933-008dd400dc44"
+                    },
+                    "p_resource_list": {
+                        "type": "array",
+                        "defaultValue": [
+                            {
+                                "resource_name": "Patient"
+                            },
+                            {
+                                "resource_name": "Encounter"
+                            },
+                            {
+                                "resource_name": "Observation"
+                            },
+                            {
+                                "resource_name": "Condition"
+                            }
+                        ]
+                    }
+                },
+                "annotations": []
+            },
+            "dependsOn": [
+                "[concat(variables('factoryId'), '/linkedServices/LS_AzureSQL_Synapx')]"
+            ]
+        },
+        {
+            "name": "[concat(parameters('factoryName'), '/PL_Ingest_FHIR_Resources')]",
+            "type": "Microsoft.DataFactory/factories/pipelines",
+            "apiVersion": "2018-06-01",
+            "properties": {
+                "activities": [
+                    {
+                        "name": "Set_Extraction_Cutoff",
+                        "type": "SetVariable",
+                        "dependsOn": [],
+                        "policy": {
+                            "secureOutput": false,
+                            "secureInput": false
+                        },
+                        "userProperties": [],
+                        "typeProperties": {
+                            "variableName": "v_extraction_cutoff",
+                            "value": {
+                                "value": "@utcNow()",
+                                "type": "Expression"
+                            }
+                        }
+                    },
+                    {
+                        "name": "ForEach_FHIR_Resources",
+                        "type": "ForEach",
+                        "dependsOn": [
+                            {
+                                "activity": "Set_Extraction_Cutoff",
+                                "dependencyConditions": [
+                                    "Succeeded"
+                                ]
+                            }
+                        ],
+                        "userProperties": [],
+                        "typeProperties": {
+                            "items": {
+                                "value": "@pipeline().parameters.p_resource_list",
+                                "type": "Expression"
+                            },
+                            "isSequential": true,
+                            "activities": [
+                                {
+                                    "name": "Lookup_FHIR_Watermark",
+                                    "type": "Lookup",
+                                    "dependsOn": [],
+                                    "policy": {
+                                        "timeout": "0.12:00:00",
+                                        "retry": 0,
+                                        "retryIntervalInSeconds": 30,
+                                        "secureOutput": false,
+                                        "secureInput": false
+                                    },
+                                    "userProperties": [],
+                                    "typeProperties": {
+                                        "source": {
+                                            "type": "AzureSqlSource",
+                                            "sqlReaderQuery": {
+                                                "value": "@concat('SELECT TOP (1) ResourceName, LastUpdated FROM dbo.FHIR_Watermark WHERE ResourceName = ''', item().resource_name, ''';')",
+                                                "type": "Expression"
+                                            },
+                                            "queryTimeout": "02:00:00",
+                                            "partitionOption": "None"
+                                        },
+                                        "dataset": {
+                                            "referenceName": "DS_SQL_FHIR_Watermark",
+                                            "type": "DatasetReference",
+                                            "parameters": {}
+                                        },
+                                        "firstRowOnly": false
+                                    }
+                                },
+                                {
+                                    "name": "Copy_FHIR_To_Bronze",
+                                    "type": "Copy",
+                                    "dependsOn": [
+                                        {
+                                            "activity": "Lookup_FHIR_Watermark",
+                                            "dependencyConditions": [
+                                                "Succeeded"
+                                            ]
+                                        }
+                                    ],
+                                    "policy": {
+                                        "timeout": "0.12:00:00",
+                                        "retry": 3,
+                                        "retryIntervalInSeconds": 30,
+                                        "secureOutput": false,
+                                        "secureInput": false
+                                    },
+                                    "userProperties": [],
+                                    "typeProperties": {
+                                        "source": {
+                                            "type": "RestSource",
+                                            "httpRequestTimeout": "00:01:40",
+                                            "requestInterval": "00.00:00:01.000",
+                                            "requestMethod": "GET",
+                                            "paginationRules": {
+                                                "AbsoluteUrl": "$.link[?(@.relation == 'next')].url"
+                                            }
+                                        },
+                                        "sink": {
+                                            "type": "JsonSink",
+                                            "storeSettings": {
+                                                "type": "AzureBlobFSWriteSettings"
+                                            },
+                                            "formatSettings": {
+                                                "type": "JsonWriteSettings"
+                                            }
+                                        },
+                                        "enableStaging": false
+                                    },
+                                    "inputs": [
+                                        {
+                                            "referenceName": "DS_HAPI_Patient_REST",
+                                            "type": "DatasetReference",
+                                            "parameters": {
+                                                "p_resource_name": {
+                                                    "value": "@item().resource_name",
+                                                    "type": "Expression"
+                                                },
+                                                "p_last_updated": {
+                                                    "value": "@if(empty(activity('Lookup_FHIR_Watermark').output.value), '', if(empty(activity('Lookup_FHIR_Watermark').output.value[0].LastUpdated), '', formatDateTime(activity('Lookup_FHIR_Watermark').output.value[0].LastUpdated, 'yyyy-MM-ddTHH:mm:ssZ')))",
+                                                    "type": "Expression"
+                                                },
+                                                "p_extraction_cutoff": {
+                                                    "value": "@variables('v_extraction_cutoff')",
+                                                    "type": "Expression"
+                                                }
+                                            }
+                                        }
+                                    ],
+                                    "outputs": [
+                                        {
+                                            "referenceName": "DS_ADLS_Patient_JSON",
+                                            "type": "DatasetReference",
+                                            "parameters": {
+                                                "p_resource_name": {
+                                                    "value": "@item().resource_name",
+                                                    "type": "Expression"
+                                                },
+                                                "p_run_id": {
+                                                    "value": "@pipeline().RunId",
+                                                    "type": "Expression"
+                                                },
+                                                "p_extraction_date": {
+                                                    "value": "@formatDateTime(variables('v_extraction_cutoff'), 'yyyy/MM/dd')",
+                                                    "type": "Expression"
+                                                }
+                                            }
+                                        }
+                                    ]
+                                },
+                                {
+                                    "name": "Lookup_Bronze_FHIR_Bundle",
+                                    "type": "Lookup",
+                                    "dependsOn": [
+                                        {
+                                            "activity": "Copy_FHIR_To_Bronze",
+                                            "dependencyConditions": [
+                                                "Succeeded"
+                                            ]
+                                        }
+                                    ],
+                                    "policy": {
+                                        "timeout": "0.12:00:00",
+                                        "retry": 0,
+                                        "retryIntervalInSeconds": 30,
+                                        "secureOutput": false,
+                                        "secureInput": false
+                                    },
+                                    "userProperties": [],
+                                    "typeProperties": {
+                                        "source": {
+                                            "type": "JsonSource",
+                                            "storeSettings": {
+                                                "type": "AzureBlobFSReadSettings",
+                                                "recursive": false,
+                                                "enablePartitionDiscovery": false
+                                            },
+                                            "formatSettings": {
+                                                "type": "JsonReadSettings"
+                                            }
+                                        },
+                                        "dataset": {
+                                            "referenceName": "DS_ADLS_Patient_JSON",
+                                            "type": "DatasetReference",
+                                            "parameters": {
+                                                "p_resource_name": {
+                                                    "value": "@item().resource_name",
+                                                    "type": "Expression"
+                                                },
+                                                "p_run_id": {
+                                                    "value": "@pipeline().RunId",
+                                                    "type": "Expression"
+                                                },
+                                                "p_extraction_date": {
+                                                    "value": "@formatDateTime(variables('v_extraction_cutoff'), 'yyyy/MM/dd')",
+                                                    "type": "Expression"
+                                                }
+                                            }
+                                        },
+                                        "firstRowOnly": true
+                                    }
+                                },
+                                {
+                                    "name": "Insert_FHIR_Bundle_SQL",
+                                    "type": "SqlServerStoredProcedure",
+                                    "dependsOn": [
+                                        {
+                                            "activity": "Lookup_Bronze_FHIR_Bundle",
+                                            "dependencyConditions": [
+                                                "Succeeded"
+                                            ]
+                                        }
+                                    ],
+                                    "policy": {
+                                        "timeout": "0.12:00:00",
+                                        "retry": 0,
+                                        "retryIntervalInSeconds": 30,
+                                        "secureOutput": false,
+                                        "secureInput": false
+                                    },
+                                    "userProperties": [],
+                                    "typeProperties": {
+                                        "storedProcedureName": "[[dbo].[usp_Insert_FHIR_Bundle]",
+                                        "storedProcedureParameters": {
+                                            "ResourceName": {
+                                                "value": {
+                                                    "value": "@item().resource_name",
+                                                    "type": "Expression"
+                                                },
+                                                "type": "String"
+                                            },
+                                            "RawBundleJSON": {
+                                                "value": {
+                                                    "value": "@string(activity('Lookup_Bronze_FHIR_Bundle').output.firstRow)",
+                                                    "type": "Expression"
+                                                },
+                                                "type": "String"
+                                            },
+                                            "ExtractionTimestamp": {
+                                                "value": {
+                                                    "value": "@variables('v_extraction_cutoff')",
+                                                    "type": "Expression"
+                                                },
+                                                "type": "DateTime"
+                                            },
+                                            "ApiUrlOrParams": {
+                                                "value": {
+                                                    "value": "@concat('HAPI FHIR R4; resource=', item().resource_name)",
+                                                    "type": "Expression"
+                                                },
+                                                "type": "String"
+                                            },
+                                            "SourceFile": {
+                                                "value": {
+                                                    "value": "@concat(item().resource_name, '/', formatDateTime(variables('v_extraction_cutoff'), 'yyyy/MM/dd'), '/', pipeline().RunId, '/', toLower(item().resource_name), '_raw.json')",
+                                                    "type": "Expression"
+                                                },
+                                                "type": "String"
+                                            },
+                                            "RunId": {
+                                                "value": {
+                                                    "value": "@pipeline().RunId",
+                                                    "type": "Expression"
+                                                },
+                                                "type": "String"
+                                            }
+                                        }
+                                    },
+                                    "linkedServiceName": {
+                                        "referenceName": "LS_AzureSQL_Synapx",
+                                        "type": "LinkedServiceReference"
+                                    }
+                                },
+                                {
+                                    "name": "Load_FHIR_SQL_Staging",
+                                    "type": "SqlServerStoredProcedure",
+                                    "dependsOn": [
+                                        {
+                                            "activity": "Insert_FHIR_Bundle_SQL",
+                                            "dependencyConditions": [
+                                                "Succeeded"
+                                            ]
+                                        }
+                                    ],
+                                    "policy": {
+                                        "timeout": "0.12:00:00",
+                                        "retry": 0,
+                                        "retryIntervalInSeconds": 30,
+                                        "secureOutput": false,
+                                        "secureInput": false
+                                    },
+                                    "userProperties": [],
+                                    "typeProperties": {
+                                        "storedProcedureName": "[[dbo].[usp_Load_FHIR_Staging]",
+                                        "storedProcedureParameters": {
+                                            "ResourceName": {
+                                                "value": {
+                                                    "value": "@item().resource_name",
+                                                    "type": "Expression"
+                                                },
+                                                "type": "String"
+                                            },
+                                            "RunId": {
+                                                "value": {
+                                                    "value": "@pipeline().RunId",
+                                                    "type": "Expression"
+                                                },
+                                                "type": "String"
+                                            },
+                                            "ExtractionCutoff": {
+                                                "value": {
+                                                    "value": "@variables('v_extraction_cutoff')",
+                                                    "type": "Expression"
+                                                },
+                                                "type": "DateTime"
+                                            }
+                                        }
+                                    },
+                                    "linkedServiceName": {
+                                        "referenceName": "LS_AzureSQL_Synapx",
+                                        "type": "LinkedServiceReference"
+                                    }
+                                },
+                                {
+                                    "name": "Update_FHIR_Watermark",
+                                    "type": "SqlServerStoredProcedure",
+                                    "dependsOn": [
+                                        {
+                                            "activity": "Load_FHIR_SQL_Staging",
+                                            "dependencyConditions": [
+                                                "Succeeded"
+                                            ]
+                                        }
+                                    ],
+                                    "policy": {
+                                        "timeout": "0.12:00:00",
+                                        "retry": 0,
+                                        "retryIntervalInSeconds": 30,
+                                        "secureOutput": false,
+                                        "secureInput": false
+                                    },
+                                    "userProperties": [],
+                                    "typeProperties": {
+                                        "storedProcedureName": "[[dbo].[usp_Update_FHIR_Watermark]",
+                                        "storedProcedureParameters": {
+                                            "LastUpdated": {
+                                                "value": {
+                                                    "value": "@variables('v_extraction_cutoff')",
+                                                    "type": "Expression"
+                                                },
+                                                "type": "DateTime"
+                                            },
+                                            "ResourceName": {
+                                                "value": {
+                                                    "value": "@item().resource_name",
+                                                    "type": "Expression"
+                                                },
+                                                "type": "String"
+                                            },
+                                            "RunId": {
+                                                "value": {
+                                                    "value": "@pipeline().RunId",
+                                                    "type": "Expression"
+                                                },
+                                                "type": "String"
+                                            }
+                                        }
+                                    },
+                                    "linkedServiceName": {
+                                        "referenceName": "LS_AzureSQL_Synapx",
+                                        "type": "LinkedServiceReference"
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                ],
+                "policy": {
+                    "elapsedTimeMetric": {}
+                },
+                "parameters": {
+                    "p_resource_list": {
+                        "type": "array",
+                        "defaultValue": [
+                            {
+                                "resource_name": "Patient"
+                            },
+                            {
+                                "resource_name": "Encounter"
+                            },
+                            {
+                                "resource_name": "Observation"
+                            },
+                            {
+                                "resource_name": "Condition"
+                            }
+                        ]
+                    }
+                },
+                "variables": {
+                    "v_extraction_cutoff": {
+                        "type": "String"
+                    }
+                },
+                "annotations": []
+            },
+            "dependsOn": [
+                "[concat(variables('factoryId'), '/datasets/DS_SQL_FHIR_Watermark')]",
+                "[concat(variables('factoryId'), '/datasets/DS_HAPI_Patient_REST')]",
+                "[concat(variables('factoryId'), '/datasets/DS_ADLS_Patient_JSON')]",
+                "[concat(variables('factoryId'), '/linkedServices/LS_AzureSQL_Synapx')]"
+            ]
+        },
+        {
+            "name": "[concat(parameters('factoryName'), '/PL_Master_FHIR')]",
+            "type": "Microsoft.DataFactory/factories/pipelines",
+            "apiVersion": "2018-06-01",
+            "properties": {
+                "activities": [
+                    {
+                        "name": "ExecuteIngestionPipeline",
+                        "type": "ExecutePipeline",
+                        "dependsOn": [],
+                        "policy": {
+                            "secureInput": false
+                        },
+                        "userProperties": [],
+                        "typeProperties": {
+                            "pipeline": {
+                                "referenceName": "PL_Ingest_FHIR_Resources",
+                                "type": "PipelineReference"
+                            },
+                            "waitOnCompletion": true,
+                            "parameters": {
+                                "p_resource_list": [
+                                    {
+                                        "resource_name": "Patient"
+                                    },
+                                    {
+                                        "resource_name": "Encounter"
+                                    },
+                                    {
+                                        "resource_name": "Observation"
+                                    },
+                                    {
+                                        "resource_name": "Condition"
+                                    }
+                                ]
+                            }
+                        }
+                    },
+                    {
+                        "name": "ExecuteTransformPipeline",
+                        "type": "ExecutePipeline",
+                        "dependsOn": [
+                            {
+                                "activity": "ExecuteIngestionPipeline",
+                                "dependencyConditions": [
+                                    "Succeeded"
+                                ]
+                            }
+                        ],
+                        "policy": {
+                            "secureInput": false
+                        },
+                        "userProperties": [],
+                        "typeProperties": {
+                            "pipeline": {
+                                "referenceName": "PL_Transform_FHIR",
+                                "type": "PipelineReference"
+                            },
+                            "waitOnCompletion": true,
+                            "parameters": {
+                                "p_run_id": {
+                                    "value": "@activity('ExecuteIngestionPipeline').output.pipelineRunId",
+                                    "type": "Expression"
+                                },
+                                "p_resource_list": [
+                                    {
+                                        "resource_name": "Patient"
+                                    },
+                                    {
+                                        "resource_name": "Encounter"
+                                    },
+                                    {
+                                        "resource_name": "Observation"
+                                    },
+                                    {
+                                        "resource_name": "Condition"
+                                    }
+                                ]
+                            }
+                        }
+                    }
+                ],
+                "policy": {
+                    "elapsedTimeMetric": {}
+                },
+                "annotations": []
+            },
+            "dependsOn": [
+                "[concat(variables('factoryId'), '/pipelines/PL_Ingest_FHIR_Resources')]",
+                "[concat(variables('factoryId'), '/pipelines/PL_Transform_FHIR')]"
+            ]
+        }
+    ]
+}

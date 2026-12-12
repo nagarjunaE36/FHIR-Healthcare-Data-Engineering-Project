@@ -1,0 +1,15 @@
+*.mp4
+.env
+.env.*
+*.key
+*.pem
+*.pfx
+*.p12
+secrets/
+credentials/
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
+*.tmp
+*.log

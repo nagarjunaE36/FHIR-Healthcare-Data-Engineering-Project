@@ -1,0 +1,27 @@
+{
+    "$schema": "https://schema.management.azure.com/schemas/2015-01-01/deploymentParameters.json#",
+    "contentVersion": "1.0.0.0",
+    "parameters": {
+        "factoryName": {
+            "value": "adf-synapx-fhir-dev"
+        },
+        "ls_adls_synapx_bronze_properties_typeProperties_url": {
+            "value": "https://stsynapxfhirdev01.dfs.core.windows.net"
+        },
+        "LS_HAPI_FHIR_REST_properties_typeProperties_url": {
+            "value": "https://hapi.fhir.org/baseR4/"
+        },
+        "LS_AzureSQL_Synapx_properties_typeProperties_server": {
+            "value": "synapxd01.database.windows.net"
+        },
+        "LS_AzureSQL_Synapx_properties_typeProperties_database": {
+            "value": "sqldb-synapx-fhir-dev"
+        },
+        "containerUri": {
+            "value": ""
+        },
+        "containerSasToken": {
+            "value": ""
+        }
+    }
+}
